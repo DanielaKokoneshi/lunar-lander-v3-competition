@@ -8,6 +8,8 @@ def mlp(in_dim, out_dim, hidden):
     return nn.Sequential(
         nn.Linear(in_dim, hidden),
         nn.ReLU(),
+        nn.Linear(hidden, hidden), 
+        nn.ReLU(),
         nn.Linear(hidden, out_dim),
     )
 
@@ -15,9 +17,8 @@ def mlp(in_dim, out_dim, hidden):
 class RLModel(nn.Module):
     """Minimal actor-critic model for discrete actions.
 
-    Two 1-hidden-layer MLPs: a policy head producing logits and a value head
-    producing V(s). No target network, no replay buffer, no observation stacking,
-    no RNN state. Trained with n-step A2C using `loss_a2c`.
+    Two 2-hidden-layer MLPs: a policy head producing logits and a value head
+    producing V(s).  Trained with n-step A2C using `loss_a2c`.
     """
 
     def __init__(self, obs_dim, num_actions, hidden=64, reward_scale=10.0, gamma=0.99):
@@ -80,8 +81,8 @@ class RLModel(nn.Module):
 
             ## TODO:
             # Compute the action index using the model forward function:
-            # actions = ...
-            raise NotImplementedError("")
+            dist = torch.distributions.Categorical(logits=logits)
+            actions = dist.sample().cpu().numpy()
 
             next_obs = np.zeros_like(obs_t)
             for i, env in enumerate(env_list):
@@ -131,18 +132,25 @@ class RLModel(nn.Module):
             _, last_value = self.forward(last_obs)  # (B,)
 
         ## TODO:
+        
         # 1) Compute the future returns with discount factor gamma
-        # Warning: The episode ends when is_done is True
-        # returns = ...
-        #
+        returns = torch.zeros_like(rewards)
+        next_return = last_value  
+
+        for t in range(T - 1, -1, -1):
+            next_return = rewards[:, t] + self.gamma * next_return * (1.0 - is_done[:, t])
+            returns[:, t] = next_return
         # 2) We will implement the A2C actor critic algorithm.
-        # Compute the following losses
-        # value_loss = ...
-        # policy_loss = ...
-        #
-        # 3) compute the term of entropy regularizationo of the action distribution:
-        # entropy = ...
-        raise NotImplementedError("")
+        value_loss = F.mse_loss(values, returns.detach())
+        
+        advantages = (returns - values).detach()  
+        advantages = (advantages - advantages.mean()) / (advantages.std() + 1e-8)
+        log_probs = F.log_softmax(logits, dim=-1)  
+
+        selected_log_probs = log_probs.gather(-1, actions.unsqueeze(-1)).squeeze(-1)
+        policy_loss = -(selected_log_probs * advantages).mean()
+       # 3) compute the term of entropy regularizationo of the action distribution:
+        entropy = torch.distributions.Categorical(logits=logits).entropy().mean()
 
         loss = policy_loss + value_coef * value_loss - entropy_coef * entropy
 

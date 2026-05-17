@@ -8,7 +8,7 @@ from rl_model import RLModel
 class Agent:
     def __init__(self, env=None, player_name=None):
         path = "model.pt"
-        self.model = RLModel(obs_dim=8, num_actions=4)
+        self.model = RLModel(obs_dim=8, num_actions=4, hidden=256)
         if os.path.exists(path):
             self.model.load(path)
         self.model.eval()
@@ -21,7 +21,6 @@ class Agent:
 
         ## TODO:
         # Compute the action index using the model forward function:
-        # action_index = ...
-        raise NotImplementedError()
-
+        action_index = torch.argmax(logits, dim=-1).cpu().item()
+        
         return action_index
